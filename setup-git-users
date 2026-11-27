@@ -234,7 +234,7 @@ echo -e "\033[0m"
 mainKey="__MAIKEY__"
 
 # Find available SSH keys
-mapfile -t ssh_keys < <(find ~/.ssh -maxdepth 1 -type f ! -name "*.pub" ! -name "config" ! -name "known_hosts" ! -name "authorized_keys" -printf "%f\n" 2>/dev/null)
+mapfile -t ssh_keys < <(find -L ~/.ssh -maxdepth 1 -type f ! -name "*.pub" ! -name "config" ! -name "known_hosts" ! -name "authorized_keys" -printf "%f\n" 2>/dev/null)
 
 if [ ${#ssh_keys[@]} -eq 0 ]; then
     echo "❌ No SSH keys found in ~/.ssh/"
@@ -312,7 +312,7 @@ echo -e "\033[0m"
 mainKey="__MAIKEY__"
 
 # Find available SSH keys
-mapfile -t ssh_keys < <(find ~/.ssh -maxdepth 1 -type f ! -name "*.pub" ! -name "config" ! -name "known_hosts" ! -name "authorized_keys" -printf "%f\n" 2>/dev/null)
+mapfile -t ssh_keys < <(find -L ~/.ssh -maxdepth 1 -type f ! -name "*.pub" ! -name "config" ! -name "known_hosts" ! -name "authorized_keys" -printf "%f\n" 2>/dev/null)
 
 if [ ${#ssh_keys[@]} -eq 0 ]; then
     echo "❌ No SSH keys found in ~/.ssh/"
@@ -381,7 +381,7 @@ echo -e "\033[0m"
 mainKey="__MAIKEY__"
 
 # Find available SSH keys
-mapfile -t ssh_keys < <(find ~/.ssh -maxdepth 1 -type f ! -name "*.pub" ! -name "config" ! -name "known_hosts*" ! -name "authorized_keys" -printf "%f\n" 2>/dev/null)
+mapfile -t ssh_keys < <(find -L ~/.ssh -maxdepth 1 -type f ! -name "*.pub" ! -name "config" ! -name "known_hosts*" ! -name "authorized_keys" -printf "%f\n" 2>/dev/null)
 
 if [ ${#ssh_keys[@]} -eq 0 ]; then
     echo "❌ No SSH keys found in ~/.ssh/"

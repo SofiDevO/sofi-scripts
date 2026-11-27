@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+# set-avatar — pone una foto como avatar del usuario en GNOME sin usar el
+# recortador de gnome-control-center (que en GNOME 48 falla con imágenes
+# subidas y deja el avatar anterior).
+#
+# Uso:  set-avatar /ruta/a/mi-foto.jpg
+#
+# Qué hace:
+#   1. Carga la imagen (cualquier formato que entienda GdkPixbuf: jpg, png,
+#      webp, heic, avif...).
+#   2. La recorta al centro en cuadrado y la escala a 512x512.
+#   3. La guarda como PNG (<1 MB, que es el límite de accountsservice).
+#   4. La registra con SetIconFile en org.freedesktop.Accounts.
+#   5. Copia el resultado a ~/.face para apps que aún leen ese archivo.
+#
+# No necesita sudo: la acción polkit "change-own-user-data" está permitida.
+
+import os
+import sys
+import shutil
+import tempfile
+
+import gi
+
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf, Gio, GLib  # noqa: E402
+
+SIZE = 512
+MAX_BYTES = 1024 * 1024  # límite de accountsservice
+SOURCE_KEY = "tEXt::source"
+SOURCE_VALUE = "gnome-custom"
+
+
+def fail(msg):
+    print(f"set-avatar: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def make_png(src_path):
+    try:
+        pixbuf = GdkPixbuf.Pixbuf.new_from_file(src_path)
+    except Exception as e:
+        fail(f"no se pudo leer «{src_path}»: {e}")
+
+    # Respeta la orientación EXIF de las fotos de cámara/móvil.
+    oriented = pixbuf.apply_embedded_orientation()
+    if oriented is not None:
+        pixbuf = oriented
+
+    w, h = pixbuf.get_width(), pixbuf.get_height()
+    if w < 1 or h < 1:
+        fail("la imagen no tiene dimensiones válidas")
+
+    # Recorte cuadrado centrado y escalado a 512x512.
+    side = min(w, h)
+    pixbuf = pixbuf.new_subpixbuf((w - side) // 2, (h - side) // 2, side, side)
+    pixbuf = pixbuf.scale_simple(SIZE, SIZE, GdkPixbuf.InterpType.BILINEAR)
+
+    fd, tmp = tempfile.mkstemp(prefix="avatar-", suffix=".png")
+    os.close(fd)
+    try:
+        pixbuf.savev(tmp, "png", [SOURCE_KEY], [SOURCE_VALUE])
+    except Exception as e:
+        os.unlink(tmp)
+        fail(f"no se pudo generar el PNG: {e}")
+
+    size = os.path.getsize(tmp)
+    if size > MAX_BYTES:
+        os.unlink(tmp)
+        fail(f"el PNG resultante pesa {size} bytes y el límite es {MAX_BYTES}")
+
+    return tmp
+
+
+def get_user_path(bus, user_name):
+    manager = Gio.DBusProxy.new_sync(
+        bus, Gio.DBusProxyFlags.NONE, None,
+        "org.freedesktop.Accounts", "/org/freedesktop/Accounts",
+        "org.freedesktop.Accounts", None,
+    )
+    res = manager.call_sync(
+        "FindUserByName", GLib.Variant("(s)", (user_name,)),
+        Gio.DBusCallFlags.NONE, -1, None,
+    )
+    return res.unpack()[0]
+
+
+def set_icon(png_path):
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        path = get_user_path(bus, GLib.get_user_name())
+        user = Gio.DBusProxy.new_sync(
+            bus, Gio.DBusProxyFlags.NONE, None,
+            "org.freedesktop.Accounts", path,
+            "org.freedesktop.Accounts.User", None,
+        )
+        user.call_sync(
+            "SetIconFile", GLib.Variant("(s)", (png_path,)),
+            Gio.DBusCallFlags.NONE, -1, None,
+        )
+    except GLib.Error as e:
+        fail(f"accountsservice rechazó la imagen: {e.message}")
+
+
+def main():
+    if len(sys.argv) != 2 or sys.argv[1] in ("-h", "--help"):
+        print("Uso: set-avatar /ruta/a/mi-foto.jpg", file=sys.stderr)
+        sys.exit(2)
+
+    src = os.path.abspath(os.path.expanduser(sys.argv[1]))
+    if not os.path.isfile(src):
+        fail(f"no existe el archivo «{src}»")
+
+    png = make_png(src)
+    try:
+        set_icon(png)
+
+        face = os.path.join(GLib.get_home_dir(), ".face")
+        try:
+            shutil.copyfile(png, face)
+        except OSError as e:
+            print(f"set-avatar: aviso: no se pudo actualizar ~/.face: {e}",
+                  file=sys.stderr)
+    finally:
+        os.unlink(png)
+
+    print(f"Avatar actualizado con «{os.path.basename(src)}».")
+
+
+if __name__ == "__main__":
+    main()

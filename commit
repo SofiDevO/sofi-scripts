@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+die() {
+  printf 'Error: %s\n' "$*" >&2
+  exit 1
+}
+
+git rev-parse --is-inside-work-tree >/dev/null 2>&1 \
+  || die 'No estás dentro de un repositorio Git.'
+
+mapfile -t files < <(git status --porcelain | cut -c4-)
+
+if ((${#files[@]} == 0)); then
+  printf 'No hay cambios para confirmar.\n'
+  exit 0
+fi
+
+declare -a selected=()
+
+while true; do
+  printf '\nArchivos modificados:\n'
+  for i in "${!files[@]}"; do
+    mark=' '
+    for item in "${selected[@]}"; do
+      [[ "$item" == "${files[$i]}" ]] && mark='*' && break
+    done
+    printf '  %s %2d) %s\n' "$mark" "$((i + 1))" "${files[$i]}"
+  done
+
+  printf '\nOpciones:\n'
+  printf '  Número          Alternar archivo\n'
+  printf '  a               Agregar todos los archivos\n'
+  printf '  c               Limpiar selección\n'
+  printf '  d               Ver diferencias de los archivos seleccionados\n'
+  printf '  s               Continuar\n'
+  printf '  q               Cancelar\n'
+  printf 'Opción: '
+  read -r option
+
+  case "$option" in
+    q) exit 0 ;;
+    s) break ;;
+    a) selected=("${files[@]}") ;;
+    c) selected=() ;;
+    d)
+      if ((${#selected[@]} == 0)); then
+        printf 'No hay archivos seleccionados.\n'
+      else
+        git diff -- "${selected[@]}"
+      fi
+      ;;
+    '') printf 'Opción no válida.\n' ;;
+    *)
+      if [[ ! "$option" =~ ^[0-9]+$ ]] \
+         || ((option < 1 || option > ${#files[@]})); then
+        printf 'Selección no válida.\n'
+        continue
+      fi
+
+      file="${files[$((option - 1))]}"
+      found=false
+      remaining=()
+
+      for item in "${selected[@]}"; do
+        if [[ "$item" == "$file" ]]; then
+          found=true
+        else
+          remaining+=("$item")
+        fi
+      done
+
+      if [[ "$found" == true ]]; then
+        selected=("${remaining[@]}")
+      else
+        selected+=("$file")
+      fi
+      ;;
+  esac
+done
+
+((${#selected[@]} > 0)) || die 'No seleccionaste archivos.'
+
+printf '\nArchivos seleccionados:\n'
+printf '  %s\n' "${selected[@]}"
+
+printf '\nTítulo del commit: '
+read -r title
+[[ -n "$title" ]] || die 'El título del commit es obligatorio.'
+
+printf 'Descripción (opcional, Enter para omitir): '
+read -r description
+
+git add -- "${selected[@]}"
+
+printf '\nResumen de cambios preparados:\n'
+git diff --cached --stat
+
+if [[ -n "$description" ]]; then
+  git commit -m "$title" -m "$description"
+else
+  git commit -m "$title"
+fi
